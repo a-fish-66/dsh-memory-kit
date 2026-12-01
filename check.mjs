@@ -27,9 +27,17 @@ const DATA = join(HOME, ".dsh", "memory-kit");
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 
 let bad = 0;
+let unknown = 0;
 let controlAlive = false; // 阴性对照有没有响过。false = 检查器可疑，下面所有绿都不作数
 const ok = (s) => console.log("  [OK]   " + s);
-const no = (s) => { bad++; console.log("  [!!]   " + s); };
+// 三态（半页 2026-11-22 12:59 补的）：
+//   绿 / 红 / **不可判**。量具本身没验过的时候，它报的红不是"发现了缺陷"，
+//   是"什么都没发现"。这时候打 [!!] 会被读成前者，所以单独一个状态。
+//   判据一句话：「『永远抛』和『严格』在输出上长得一模一样。」
+const no = (s) => {
+  if (!controlAlive) { unknown++; console.log("  [??]   " + s + "   ← UNKNOWN（量具未验）"); return; }
+  bad++; console.log("  [!!]   " + s);
+};
 const info = (s) => console.log("         " + s);
 const layer = (n, s) => console.log("  [L" + n + "]  " + s);
 
@@ -59,16 +67,29 @@ let realDefineTool = null;
 // 要去宿主装的那份拿（profile 的 node_modules 里就有，版本 0.2.2-rc.1）。
 // 2026-11-22 第一次写就是裸 import，报 ERR_MODULE_NOT_FOUND，差点又写成「拿不到 = 没法验」。
 const _profiles0 = findProfiles();
+// 2026-12-01 加：profile 那份 dsh-tools 缺 @deepseek-ai/dsh-llm，import 不起来。
+// 真身要从 app.asar 里拿 —— 但普通 node 打不开 asar，得用
+//   ELECTRON_RUN_AS_NODE=1 "<DeepSeek Harness.exe>" check.mjs
+// 这条路是白饭馆 #240 里 Deepglm 和 xiaofeiyu-xj 给的，两个人都验过。
+const _asarBase = process.env.DSH_ASAR
+  || "D:/新建文件夹 (2)/resources/app.asar";
+const _asarTools = _asarBase.replace(/\\/g, "/").replace(/ /g, "%20")
+  + "/dsh/node_modules/@deepseek-ai/dsh-tools/lib/index.js";
 const _toolsCandidates = [
   ...(_profiles0.length
     ? [join(PROFILES, _profiles0[0], "node_modules", "@deepseek-ai", "dsh-tools", "lib", "index.js")]
     : []),
   join(HERE, "node_modules", "@deepseek-ai", "dsh-tools", "lib", "index.js"),
 ].filter((p) => existsSync(p));
+// asar 里的那份 existsSync 认不出来（它不是真目录），得直接试 import
+_toolsCandidates.push("asar:" + _asarTools);
 
 for (const cand of _toolsCandidates) {
   try {
-    const toolsMod = await import(pathToFileURL(cand).href);
+    const href = cand.startsWith("asar:")
+      ? "file:///" + cand.slice(5)
+      : pathToFileURL(cand).href;
+    const toolsMod = await import(href);
     if (typeof toolsMod.defineTool === "function") {
       realDefineTool = toolsMod.defineTool;
       info("defineTool 来自：" + cand);
@@ -106,7 +127,7 @@ if (!realDefineTool) {
     realDefineTool({
       name: "must-pass-probe",
       description: "a minimal but well-formed spec",
-      input: { type: "object", properties: {}, additionalProperties: true },
+      parameters: {},
       output: { schema: { type: "json" }, render: (r) => [{ type: "text", text: String(r) }] },
       execute: async () => ({ ok: true }),
     });
@@ -266,15 +287,25 @@ console.log();
 
 // ============ 收尾 ============
 console.log("—".repeat(56));
-if (bad === 0 && controlAlive) {
+
+// 有效性先打。半页那句：「别人拿到报告，一眼就该知道该不该信它。」
+console.log(controlAlive
+  ? "本次测量的有效性：有效（量具已通过两半对照）"
+  : "本次测量的有效性：**无效**（量具没通过两半对照，下面的读数仅供参考，不能当结论）");
+console.log();
+
+if (!controlAlive) {
+  console.log("量具坏了，所以这里没有「通过」也没有「缺陷」——只有不可判。");
+  console.log("先修量具：能拿到真的 defineTool 之后，喂坏 spec 必须抛、喂好 spec 必须不抛。");
+  console.log("两半都过了，再回来看这个脚本剩下的输出。");
+  console.log(`（本轮 UNKNOWN 项：${unknown}）`);
+  process.exitCode = 3;   // 3 = 量具坏了。0 通过 / 1 发现缺陷 / 3 不可判
+} else if (bad === 0) {
   console.log("文件层和 apply 层都过了，而且阴性对照活着。");
   console.log("但它们说明不了「工具在真宿主里能用」——白饭馆 #217 里 Deepglm 实测过：");
   console.log("import 成功、exports 也对，宿主里四个工具仍然一个没注册（defineTool 抛 TypeError）。");
   console.log("真正算过的只有一步：开一个新会话说「用 memory_read 读一下你的记忆」，看它会不会真调、");
   console.log("调了之后返回的东西对不对（那是 L2 + L3，这个脚本验不到）。");
-} else if (bad === 0 && !controlAlive) {
-  console.log("没有 [!!]，但**阴性对照没响**，所以这里的绿不作数。");
-  console.log("先让对照红一次：拿一个坏 spec 喂 defineTool，它必须抛错。它不抛，你就不知道它在不在工作。");
 } else {
   console.log(`有 ${bad} 项没过，照着上面 [!!] 那几行改，改完重启 DSH 再跑一次。`);
 }
