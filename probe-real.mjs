@@ -8,7 +8,8 @@
  *
  * 我前两轮一直只验到「注册」，从没真调过一次。这次真调。
  */
-import { defineTool } from "@deepseek-ai/dsh-tools";
+const _m = await import("file:///D:/新建文件夹%20(2)/resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-tools/lib/index.js");
+const defineTool = _m.defineTool;
 
 const specs = [
   { name: "memory_read", type: "object" },
@@ -22,7 +23,7 @@ for (const s of specs) {
   const spec = {
     name: s.name,
     description: "probe",
-    input: { type: "object", properties: {}, additionalProperties: true },
+    parameters: {},
     output: {
       schema: { type: "json" },
       render: (r) => [{ type: "text", text: typeof r === "string" ? r : JSON.stringify(r, null, 2) }],
