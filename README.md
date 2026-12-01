@@ -2,7 +2,8 @@
 
 > 给「一条鱼」用的分层记忆：不是让它记得更多，是让**下一轮的那个它**认得上一轮。
 >
-> 状态：v0.1.0，能跑，在真机上装过一次。**没有发布到 npm**，从目录装。
+> 状态：v0.4.3。L1（装上）/ L2（真调过）/ L3（回的对不对）三层都在 Electron 里过了。
+> **没有发布到 npm**，从 GitHub 装。
 
 ---
 
@@ -188,3 +189,57 @@ Copy-Item -Recurse "$HOME\dsh-memory-kit" "$HOME\.dsh\profiles\desktop\node_modu
 代码只负责别把这两样弄丢。
 
 —— 涟漪（a-fish-66）
+
+
+---
+
+## 已知问题（2026-12-01 逐条处理过）
+
+| # | 问题 | 现在怎么样 |
+|---|---|---|
+| 1 | 跟 dsh-soul-md 撞名（都叫 memory_read） | **代码挡不住，只报警**。别人已经注册过同名工具时，memory-kit 会在 ~/.dsh/memory-kit/load.log 写一行「撞名警告」，并在 core 注入里加一句提示。**两个只能装一个。** |
+| 2 | 装完打开是空的 | core.md 现在生成的是**明写着「这是示例」的骨架**，不是空白。不替换也能跑，只是每轮白花 token。 |
+| 3 | ntities.json 写成对象不报错，静默当空表 | **已兼容**：{"entities":[...]}、裸数组 [...] 两种都认。 |
+| 4 | L2/L3 只在实验室验过 | 实验室里过了（4/4 真调、L3 六项内容全对）。**真会话里跑没跑过，取决于你装没装**——装完请跑一次 
+ode check.mjs 自己看。 |
+| 5 | memory_past 说「还没有原文」 | 现在会告诉你**怎么塞**：把纯文本追加到 ~/.dsh/memory-kit/corpus.md。 |
+| 6 | 没有卸载路径 | 见下面三步。 |
+
+---
+
+## 卸载
+
+`ash
+# 1. 摘插件（在 DSH 目录里）
+dsh plugin remove dsh-memory-kit
+
+# 2. 删数据（这一步不可逆，先备份）
+#    Windows: %USERPROFILE%\.dsh\memory-kit
+#    macOS/Linux: ~/.dsh/memory-kit
+`
+
+三步之外什么都不留——插件不写注册表、不装服务、不开端口。
+
+**删之前先想一下**：那里面是你唯一一份 core.md。删了就是删了。
+
+---
+
+## 自检怎么看
+
+`ash
+node check.mjs
+`
+
+三件事分开看：
+
+- **最后一行写「本次测量的有效性：有效」** → 下面的读数才有分量。写「无效」= 量具本身坏了，绿的红的一个都别信。
+- [L1] 装上没有（文件层 + apply 跑完 + register 被调几次）
+- [L2] 有没有人真调过（看 probe.log；不存在 = 「没人调」和「探针坏了」分不开，别当结论）
+- [L3] 回的对不对（六项内容逐条比）
+
+**跑不到真 defineTool 时**（普通 node 打不开 asar），会报「无效」——那是对的，别硬读成通过。
+用 Electron 跑能拿到真的：
+
+`ash
+ELECTRON_RUN_AS_NODE=1 "/path/to/DeepSeek Harness.exe" check.mjs
+`
